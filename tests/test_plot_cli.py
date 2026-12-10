@@ -1,5 +1,6 @@
 """Acceptance tests for the installed iv command."""
 
+import math
 import shutil
 import subprocess
 import tempfile
@@ -105,6 +106,35 @@ class PlotCliTests(unittest.TestCase):
     def test_log_current_limits_allow_values_between_decades(self):
         self.run_plot(self.data, self.results, "--log-ylim", "2e-12", "0.02")
         self.assertTrue({"2e-12", "0.02", "|Current| (A)"} <= self.plot_labels("logarithmic"))
+
+    def test_narrow_log_current_limits_keep_both_axis_endpoints(self):
+        self.run_plot(
+            self.data, self.results, "--scale", "log",
+            "--log-ylim", "1e-9", "1.0000000000000003e-9",
+        )
+        plot, = (self.results / "logarithmic").glob("*.svg")
+        tick_positions = {
+            float(line.attrib["y1"])
+            for line in ET.parse(plot).iter(f"{SVG}line")
+            if line.attrib["x1"] == "80" and line.attrib["x2"] == "552"
+        }
+        self.assertEqual(tick_positions, {55.0, 416.0})
+
+    def test_wide_linear_limits_produce_finite_coordinates(self):
+        self.run_plot(
+            self.data, self.results, "--scale", "linear", "--no-inset",
+            "--xlim", "-1e308", "1e308", "--linear-ylim", "-1e308", "1e308",
+        )
+        plot, = (self.results / "linear").glob("*.svg")
+        root = ET.parse(plot)
+        for line in root.iter(f"{SVG}line"):
+            for coordinate in ("x1", "x2", "y1", "y2"):
+                self.assertTrue(math.isfinite(float(line.attrib[coordinate])))
+        points = root.findall(f".//{SVG}g[@clip-path='url(#main)']/{SVG}circle")
+        self.assertEqual(len(points), 6)
+        for point in points:
+            self.assertEqual(float(point.attrib["cx"]), 316.0)
+            self.assertEqual(float(point.attrib["cy"]), 235.5)
 
     def test_scale_controls_outputs_and_reported_count(self):
         for scale, directories in (

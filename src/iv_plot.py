@@ -58,6 +58,22 @@ def label(parent, value, x, y, size, anchor="middle", **attributes):
     return element
 
 
+def linear_fraction(value, start, end):
+    span = end - start
+    if math.isinf(span):
+        # Halve before subtracting when finite bounds span more than a float can hold.
+        return (value / 2 - start / 2) / (end / 2 - start / 2)
+    return (value - start) / span
+
+
+def log_difference(value, reference):
+    difference = value - reference
+    if abs(difference) <= reference / 2:
+        # Subtracting rounded logarithms can erase the difference between nearby values.
+        return math.log1p(difference / reference) / math.log(10)
+    return math.log10(value) - math.log10(reference)
+
+
 @dataclass(frozen=True)
 class Axes:
     name: str
@@ -71,13 +87,15 @@ class Axes:
 
     def x(self, voltage):
         low, high = self.voltage_limits
-        return self.left + (voltage - low) / (high - low) * self.width
+        return self.left + linear_fraction(voltage, low, high) * self.width
 
     def y(self, current):
         low, high = self.current_limits
         if self.logarithmic:
-            low, high, current = map(math.log10, (low, high, current))
-        return self.top + (high - current) / (high - low) * self.height
+            fraction = log_difference(current, high) / log_difference(low, high)
+        else:
+            fraction = linear_fraction(current, high, low)
+        return self.top + fraction * self.height
 
     def draw(self, parent, voltage_ticks, current_ticks, current_label, *, inset=False):
         right = self.left + self.width
