@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+import argparse
+from pathlib import Path
+
+from iv_plot import plot_folder
+
+
+VERSION = "0.1.0"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Analyze device I–V sweeps.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
+    commands = parser.add_subparsers(dest="command", required=True)
+    plot = commands.add_parser(
+        "plot", help="Export linear and logarithmic SVGs.",
+        description="Export one linear and one logarithmic I–V SVG per device.",
+    )
+    plot.add_argument("datafolder", type=Path, help="Folder containing the input sweeps.")
+    plot.add_argument(
+        "destinationfolder", type=Path, help="Folder where the plot subdirectories are created."
+    )
+    plot.add_argument("--sample", help="Prefix for plot filenames, e.g. Sample-F.")
+    args = parser.parse_args()
+    if args.sample and ("/" in args.sample or "\\" in args.sample):
+        plot.error("--sample must be a filename prefix, without path separators")
+    try:
+        count = plot_folder(args.datafolder, args.destinationfolder, args.sample)
+    except (OSError, ValueError) as error:
+        plot.exit(1, f"iv plot: {error}\n")
+    print(f"Wrote {2 * count} SVGs for {count} devices to {args.destinationfolder}")
+
+
+if __name__ == "__main__":
+    main()
