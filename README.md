@@ -19,8 +19,9 @@ iv plot data/ results/
 iv plot /path/to/data /path/to/results --sample Sample-F
 ```
 
-Use `iv --help` to list commands, `iv plot --help` for plotting options, and
-`iv --version` to check the installed version.
+Use `iv --help` to list commands, `iv plot --help` for plotting options,
+and `iv fit --help` for fitting options. Use `iv --version` to check the
+installed version.
 
 The CLI reads two-column text files and CSV exports with `Voltage (V)` and
 `Current (A)` headers. Filenames begin with a device ID such as `D101` or
