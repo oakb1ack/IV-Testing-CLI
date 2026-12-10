@@ -7,7 +7,7 @@ from iv_fit import fit_folder
 from iv_plot import plot_folder
 
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 class PlotArgumentParser(argparse.ArgumentParser):
@@ -24,12 +24,18 @@ class PlotArgumentParser(argparse.ArgumentParser):
 
 
 def main():
-    parser = PlotArgumentParser(description="Analyze device I–V sweeps.")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = PlotArgumentParser(
+        prog="iv",
+        description="Plot and fit I–V sweeps for PCSEL dies and LEDs.",
+        epilog="Run iv plot --help or iv fit --help for command options.",
+    )
+    parser.add_argument("--version", action="version", version=f"iv {VERSION}",
+                        help="Show the iv version and exit.")
+    commands = parser.add_subparsers(dest="command", required=True, title="commands")
     plot = commands.add_parser(
         "plot", help="Export linear and logarithmic SVGs.",
         description="Export linear and logarithmic I–V SVGs for each selected device.",
+        epilog="Example: iv plot data/ results/ --device D101 --scale linear",
     )
     plot.add_argument("datafolder", type=Path, help="Folder containing the input sweeps.")
     plot.add_argument(
@@ -48,7 +54,11 @@ def main():
                       help="Select the plot scale (default: both).")
     plot.add_argument("--no-inset", action="store_true", help="Hide the reverse-bias inset.")
 
-    fit = commands.add_parser("fit", help="Fit a forward diode model to each selected sweep.")
+    fit = commands.add_parser(
+        "fit", help="Fit a forward diode model to each selected sweep.",
+        description="Fit each selected forward-bias sweep and write its parameters to fit.csv.",
+        epilog="Example: iv fit data/ results/ --device D101 --vf-at 1e-3 --plot",
+    )
     fit.add_argument("datafolder", type=Path, help="Folder containing the input sweeps.")
     fit.add_argument("destinationfolder", type=Path, help="Folder where fit.csv is written.")
     fit.add_argument("--device", action="append", default=[], metavar="ID",
@@ -64,10 +74,10 @@ def main():
                      help="Exclusive current cutoff in amps (default: 1e-10).")
 
     fit.add_argument("--vf-at", type=float, metavar="CURRENT_A",
-                     help="Report measured forward voltage at this current in amps.")
+                     help="Interpolate forward voltage at this current in amps. Leave it blank outside the measured range.")
 
     fit.add_argument("--plot", action="store_true",
-                     help="Export one measured-versus-fitted SVG per sweep.")
+                     help="Write one measured-versus-fitted SVG per sweep under fit-plots/.")
 
     args = parser.parse_args()
     if args.command == "fit":
