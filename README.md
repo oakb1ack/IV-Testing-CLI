@@ -1,6 +1,6 @@
 # I–V Testing CLI
 
-Generate linear and logarithmic SVG plots for PCSEL dies and LEDs with Python 3.10 or later.
+Plot and fit I–V sweeps for PCSEL dies and LEDs with Python 3.10 or later.
 
 Add the command to your PATH once. From this repository, on Linux or macOS:
 
@@ -50,6 +50,42 @@ iv plot data/ results/ --scale linear --linear-ylim -2e-3 0.02 --no-inset
 
 Axis bounds must be finite and increasing. A device ID with no matching sweeps
 causes an error before any plots are written.
+
+## Fit forward-bias sweeps
+
+```sh
+iv fit data/ results/
+iv fit data/ results/ --device D101 --device LED4
+```
+
+The command writes `results/fit.csv` with one row per sweep. Each row
+includes the device and sweep filename, ideality factor `n`, saturation
+current `i0_a`, series resistance `rs_ohm`, voltage RMSE `rmse_v`, the
+voltage range and point count used in the fit, and the selected semilog
+region's R².
+
+This prototype uses James's forward-bias assumptions. It selects points
+with 0.5 V < V < 1.5 V and I > 10⁻¹⁰ A, then finds a positive-slope
+semilog region of at least 10 points. It fits voltage residuals from
+the start of that region using a thermal voltage of 0.0249 V and bounds
+of 1 to 2 for ideality factor, 10⁻¹⁶ to 10 A for saturation current,
+and 0 to 10 Ω for series resistance. If a sweep cannot be fit, the
+command reports its filename before writing the CSV.
+
+| Fit flag | Effect |
+| --- | --- |
+| `--n-bounds MIN MAX` | Set positive ideality-factor bounds. The default is `1 2`. |
+| `--fit-voltage MIN MAX` | Set the open forward-bias voltage window in volts. The default is `0.5 1.5`. |
+| `--min-current CURRENT_A` | Keep only fit points with current above this cutoff. The default is `1e-10` A. |
+| `--vf-at CURRENT_A` | Add `vf_current_a` and `vf_v` to the CSV. The command interpolates measured forward-bias points across the sweep and averages voltages at duplicate currents. `vf_v` is blank outside the measured current range. |
+| `--plot` | Write one SVG under `results/fit-plots/` per sweep, with measured and fitted traces and markers for the semilog and fit ranges. |
+
+The `bounds_hit` column lists any fitted parameters at a bound, separated
+by semicolons. A blank value means the fitted parameters are inside their bounds.
+
+```sh
+iv fit data/ results/ --device D101 --n-bounds 1 4 --fit-voltage 0.5 1.5 --min-current 1e-8 --vf-at 1e-3 --plot
+```
 
 Run the acceptance tests from this repository with `iv` on PATH:
 
