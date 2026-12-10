@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import math
 from pathlib import Path
 
 from iv_plot import plot_folder
@@ -8,27 +9,66 @@ from iv_plot import plot_folder
 VERSION = "0.1.0"
 
 
+class PlotArgumentParser(argparse.ArgumentParser):
+    def _parse_optional(self, arg_string):
+        # Python 3.10 argparse mistakes negative scientific notation for an option.
+        if arg_string.startswith("-"):
+            try:
+                float(arg_string)
+            except ValueError:
+                pass
+            else:
+                return None
+        return super()._parse_optional(arg_string)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Analyze device I–V sweeps.")
+    parser = PlotArgumentParser(description="Analyze device I–V sweeps.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     commands = parser.add_subparsers(dest="command", required=True)
     plot = commands.add_parser(
         "plot", help="Export linear and logarithmic SVGs.",
-        description="Export one linear and one logarithmic I–V SVG per device.",
+        description="Export linear and logarithmic I–V SVGs for each selected device.",
     )
     plot.add_argument("datafolder", type=Path, help="Folder containing the input sweeps.")
     plot.add_argument(
         "destinationfolder", type=Path, help="Folder where the plot subdirectories are created."
     )
     plot.add_argument("--sample", help="Prefix for plot filenames, e.g. Sample-F.")
+    plot.add_argument("--device", action="append", default=[], metavar="ID",
+                      help="Plot a device ID such as D101 or LED4. Repeat to select multiple devices.")
+    plot.add_argument("--xlim", type=float, nargs=2, metavar=("MIN", "MAX"),
+                      help="Main voltage limits in volts for both scales.")
+    plot.add_argument("--linear-ylim", type=float, nargs=2, metavar=("MIN", "MAX"),
+                      help="Linear current limits in amps.")
+    plot.add_argument("--log-ylim", type=float, nargs=2, metavar=("MIN", "MAX"),
+                      help="Logarithmic current magnitude limits in amps.")
+    plot.add_argument("--scale", choices=("linear", "log", "both"), default="both",
+                      help="Select the plot scale (default: both).")
+    plot.add_argument("--no-inset", action="store_true", help="Hide the reverse-bias inset.")
+
     args = parser.parse_args()
+    for flag, limits in (("--xlim", args.xlim), ("--linear-ylim", args.linear_ylim),
+                         ("--log-ylim", args.log_ylim)):
+        if limits is None:
+            continue
+        low, high = limits
+        if not all(map(math.isfinite, limits)) or low >= high:
+            plot.error(f"{flag} requires finite, increasing limits")
+        if flag == "--log-ylim" and low <= 0:
+            plot.error(f"{flag} requires positive limits")
     if args.sample and ("/" in args.sample or "\\" in args.sample):
         plot.error("--sample must be a filename prefix, without path separators")
     try:
-        count = plot_folder(args.datafolder, args.destinationfolder, args.sample)
+        count = plot_folder(
+            args.datafolder, args.destinationfolder, args.sample,
+            device_ids=args.device, voltage_limits=args.xlim, linear_limits=args.linear_ylim,
+            log_limits=args.log_ylim, scale=args.scale, show_inset=not args.no_inset,
+        )
     except (OSError, ValueError) as error:
         plot.exit(1, f"iv plot: {error}\n")
-    print(f"Wrote {2 * count} SVGs for {count} devices to {args.destinationfolder}")
+    plot_count = count * (2 if args.scale == "both" else 1)
+    print(f"Wrote {plot_count} SVGs for {count} devices to {args.destinationfolder}")
 
 
 if __name__ == "__main__":

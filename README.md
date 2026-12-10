@@ -32,6 +32,25 @@ current magnitude from 10⁻⁹ to 10³ A. Filenames use the name of the directo
 containing the data folder as the sample prefix. Use `--sample` to set it
 explicitly, for example to produce `Sample-F-Lin-D101.svg`.
 
+To plot selected devices with custom axes:
+
+```sh
+iv plot data/ results/ --device D101 --device LED4 --xlim -2 3 --log-ylim 1e-12 1e-2
+iv plot data/ results/ --scale linear --linear-ylim -2e-3 0.02 --no-inset
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--device ID` | Select a device by ID. Repeat to select multiple devices. Each selected device keeps all its sweeps. |
+| `--xlim MIN MAX` | Set the main voltage limits in volts for both plot scales. The inset has its own voltage axis. |
+| `--linear-ylim MIN MAX` | Set the linear plot's signed current limits in amps. |
+| `--log-ylim MIN MAX` | Set the logarithmic plot's current magnitude limits in amps. Both bounds must be positive. |
+| `--scale {linear,log,both}` | Generate a single scale or both. The default is `both`. |
+| `--no-inset` | Hide the reverse-bias inset on linear plots. |
+
+Axis bounds must be finite and increasing. A device ID with no matching sweeps
+causes an error before any plots are written.
+
 Run the acceptance tests from this repository with `iv` on PATH:
 
 ```sh
