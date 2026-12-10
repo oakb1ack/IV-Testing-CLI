@@ -25,9 +25,9 @@ def read_sweep(path):
             header = []
         try:
             if {"Voltage (V)", "Current (A)"} <= set(header):
-                voltage = header.index("Voltage (V)")
-                current = header.index("Current (A)")
-                rows = ((row[voltage], row[current]) for row in rows if row)
+                voltage_column = header.index("Voltage (V)")
+                current_column = header.index("Current (A)")
+                rows = ((row[voltage_column], row[current_column]) for row in rows if row)
             elif header:
                 stream.seek(0)
                 rows = csv.reader(stream)
@@ -209,9 +209,7 @@ def draw_reverse_inset(chart, sweeps, colors):
         axes.trace(inset, points, color)
 
 
-def plot_folder(data_folder: Path, destination: Path, sample: str | None = None, *,
-                device_ids=(), voltage_limits=None, linear_limits=None, log_limits=None,
-                scale="both", show_inset=True):
+def read_devices(data_folder, device_ids):
     selected = set(device_ids)
     devices = defaultdict(list)
     for path in sorted(data_folder.iterdir()):
@@ -224,6 +222,13 @@ def plot_folder(data_folder: Path, destination: Path, sample: str | None = None,
     if not devices:
         raise ValueError(f"no D or LED device sweeps found in {data_folder}")
 
+    return devices
+
+
+def plot_folder(data_folder: Path, destination: Path, sample: str | None = None, *,
+                device_ids=(), voltage_limits=None, linear_limits=None, log_limits=None,
+                scale="both", show_inset=True):
+    devices = read_devices(data_folder, device_ids)
     prefix = sample or data_folder.resolve().parent.name or "Sample"
     for choice, folder, suffix, limits in (
         ("linear", "linear", "Lin", linear_limits),

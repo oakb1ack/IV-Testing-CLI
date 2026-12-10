@@ -3,6 +3,7 @@ import argparse
 import math
 from pathlib import Path
 
+from iv_fit import fit_folder
 from iv_plot import plot_folder
 
 
@@ -47,7 +48,48 @@ def main():
                       help="Select the plot scale (default: both).")
     plot.add_argument("--no-inset", action="store_true", help="Hide the reverse-bias inset.")
 
+    fit = commands.add_parser("fit", help="Fit a forward diode model to each selected sweep.")
+    fit.add_argument("datafolder", type=Path, help="Folder containing the input sweeps.")
+    fit.add_argument("destinationfolder", type=Path, help="Folder where fit.csv is written.")
+    fit.add_argument("--device", action="append", default=[], metavar="ID",
+                     help="Fit a device ID such as D101 or LED4. Repeat to select multiple devices.")
+
+    fit.add_argument("--n-bounds", type=float, nargs=2, default=(1.0, 2.0),
+                     metavar=("MIN", "MAX"), help="Ideality factor bounds (default: 1 2).")
+
+    fit.add_argument("--fit-voltage", type=float, nargs=2, default=(0.5, 1.5),
+                     metavar=("MIN", "MAX"), help="Forward fit window in volts (default: 0.5 1.5).")
+
+    fit.add_argument("--min-current", type=float, default=1e-10, metavar="CURRENT_A",
+                     help="Exclusive current cutoff in amps (default: 1e-10).")
+
+    fit.add_argument("--vf-at", type=float, metavar="CURRENT_A",
+                     help="Report measured forward voltage at this current in amps.")
+
+    fit.add_argument("--plot", action="store_true",
+                     help="Export one measured-versus-fitted SVG per sweep.")
+
     args = parser.parse_args()
+    if args.command == "fit":
+        if not all(map(math.isfinite, args.n_bounds)) or not 0 < args.n_bounds[0] < args.n_bounds[1]:
+            fit.error("--n-bounds requires finite, positive, increasing bounds")
+        low, high = args.fit_voltage
+        if not all(map(math.isfinite, args.fit_voltage)) or not 0 <= low < high:
+            fit.error("--fit-voltage requires finite, increasing bounds starting at or above zero")
+        if not math.isfinite(args.min_current) or args.min_current < 0:
+            fit.error("--min-current requires a finite, nonnegative current")
+        if args.vf_at is not None and (not math.isfinite(args.vf_at) or args.vf_at <= 0):
+            fit.error("--vf-at requires a finite, positive current")
+        try:
+            count = fit_folder(args.datafolder, args.destinationfolder, args.device,
+                               n_bounds=args.n_bounds, voltage_window=args.fit_voltage,
+                               min_current=args.min_current, vf_at=args.vf_at,
+                               make_plots=args.plot)
+        except (OSError, ValueError) as error:
+            fit.exit(1, f"iv fit: {error}\n")
+        print(f"Wrote {count} sweep fits to {args.destinationfolder / 'fit.csv'}")
+        return
+
     for flag, limits in (("--xlim", args.xlim), ("--linear-ylim", args.linear_ylim),
                          ("--log-ylim", args.log_ylim)):
         if limits is None:
