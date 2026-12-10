@@ -8,9 +8,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-EXAMPLE_DATA = (
-    Path(__file__).resolve().parents[1] / "exampleprograms" / "IVTesting-Plot" / "data"
-)
 LED_SWEEPS = ("LED4-JT-1120", "IV-LED4-JT-1120")
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -23,20 +20,21 @@ class PlotCliTests(unittest.TestCase):
         self.data = self.project / "data"
         self.data.mkdir()
         for filename in LED_SWEEPS:
-            shutil.copyfile(EXAMPLE_DATA / filename, self.data / filename)
+            (self.data / filename).write_text("-1 -0.000001\n0 0\n1 0.001\n")
         self.results = self.project / "results"
 
-    def run_plot(self, data, destination):
+    def run_plot(self, data, destination, *flags, expected_status=0):
         command = shutil.which("iv")
         self.assertIsNotNone(command, "Install the project's iv command on PATH.")
         result = subprocess.run(
-            [command, "plot", str(data), str(destination)],
+            [command, "plot", str(data), str(destination), *flags],
             cwd=self.project,
             capture_output=True,
             text=True,
             timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
+        return result
 
     def test_relative_paths_from_another_project_create_one_svg_per_scale(self):
         self.run_plot("data", "results")
@@ -68,3 +66,74 @@ class PlotCliTests(unittest.TestCase):
                 }
                 for label in (*labels, "Voltage (V)", *LED_SWEEPS):
                     self.assertIn(label, svg_labels)
+
+    def plot_labels(self, directory):
+        plot, = (self.results / directory).glob("*.svg")
+        return {"".join(node.itertext()) for node in ET.parse(plot).iter(f"{SVG}text")}
+
+    def test_repeatable_device_filter_keeps_all_selected_sweeps(self):
+        (self.data / "D101.csv").write_text("Voltage (V),Current (A)\n1,0.001\n")
+        (self.data / "D999.txt").write_text("unreadable unselected sweep")
+        self.run_plot(self.data, self.results, "--device", "LED4", "--device", "D101")
+        for directory in ("linear", "logarithmic"):
+            self.assertEqual(
+                {path.stem.rsplit("-", 1)[-1] for path in (self.results / directory).glob("*.svg")},
+                {"LED4", "D101"},
+            )
+            led, = (self.results / directory).glob("*-LED4.svg")
+            self.assertTrue(set(LED_SWEEPS) <= {
+                node.text for node in ET.parse(led).iter(f"{SVG}text")
+            })
+
+    def test_unknown_device_is_reported_before_writing(self):
+        result = self.run_plot(
+            self.data, self.results, "--device", "LED4", "--device", "D999",
+            expected_status=1,
+        )
+        self.assertIn("D999", result.stderr)
+        self.assertFalse(self.results.exists())
+
+    def test_voltage_limits_apply_to_both_main_plots(self):
+        self.run_plot(self.data, self.results, "--xlim", "-2", "3")
+        for directory in ("linear", "logarithmic"):
+            self.assertTrue({"-2", "3"} <= self.plot_labels(directory))
+
+    def test_linear_current_limits_use_signed_amps(self):
+        self.run_plot(self.data, self.results, "--linear-ylim", "-2e-3", "0.02")
+        self.assertTrue({"-0.002", "0.02", "Current (A)"} <= self.plot_labels("linear"))
+
+    def test_log_current_limits_allow_values_between_decades(self):
+        self.run_plot(self.data, self.results, "--log-ylim", "2e-12", "0.02")
+        self.assertTrue({"2e-12", "0.02", "|Current| (A)"} <= self.plot_labels("logarithmic"))
+
+    def test_scale_controls_outputs_and_reported_count(self):
+        for scale, directories in (
+            ("linear", {"linear"}), ("log", {"logarithmic"}),
+            ("both", {"linear", "logarithmic"}),
+        ):
+            with self.subTest(scale=scale):
+                destination = self.results / scale
+                result = self.run_plot(self.data, destination, "--scale", scale)
+                self.assertEqual({path.name for path in destination.iterdir()}, directories)
+                self.assertIn(f"Wrote {len(directories)} SVGs", result.stdout)
+
+    def test_no_inset_hides_reverse_bias_detail(self):
+        self.run_plot(self.data, self.results, "--no-inset")
+        labels = self.plot_labels("linear")
+        self.assertIn("Current (A)", labels)
+        self.assertNotIn("Reverse bias detail", labels)
+        self.assertNotIn("Current (µA)", labels)
+
+    def test_invalid_limits_are_reported_before_writing(self):
+        for flag, low, high, reason in (
+            ("--xlim", "3", "-2", "increasing"),
+            ("--linear-ylim", "0", "inf", "finite"),
+            ("--log-ylim", "0", "1", "positive"),
+        ):
+            with self.subTest(flag=flag):
+                result = self.run_plot(
+                    self.data, self.results, flag, low, high, expected_status=2,
+                )
+                self.assertIn(flag, result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(self.results.exists())

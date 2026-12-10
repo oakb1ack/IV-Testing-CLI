@@ -96,9 +96,9 @@ class Axes:
             y = self.y(tick)
             stroke = "#84909a" if inset and tick == 0 else "#e0e4e8"
             svg(parent, "line", x1=self.left, x2=right, y1=y, y2=y, stroke=stroke)
-            if self.logarithmic:
+            exponent = round(math.log10(tick)) if self.logarithmic else None
+            if exponent is not None and tick == 10**exponent:
                 tick_label = label(parent, "10", self.left - 8, y + 4, size, "end")
-                exponent = round(math.log10(tick))
                 svg(tick_label, "tspan", baseline_shift="super", font_size=9).text = str(exponent)
             else:
                 label(parent, f"{tick:g}", self.left - 8, y + 4, size, "end")
@@ -129,7 +129,21 @@ class Axes:
             svg(parent, "circle", cx=f"{x:.2f}", cy=f"{y:.2f}", r=1.15, fill="white")
 
 
-def render(device, sweeps, logarithmic):
+def linear_ticks(limits):
+    low, high = limits
+    return sorted({low, high, *(low * (1 - i / 4) + high * (i / 4) for i in range(1, 4))})
+
+
+def log_ticks(limits):
+    low, high = limits
+    first, last = math.ceil(math.log10(low)), math.floor(math.log10(high))
+    step = max(1, math.ceil((last - first + 1) / 11))
+    return sorted({low, high, *(10.0**power for power in range(first, last + 1, step)
+                                if low < 10.0**power < high)})
+
+
+def render(device, sweeps, logarithmic, *, voltage_limits=None, current_limits=None,
+           show_inset=True):
     title = "Logarithmic I-V" if logarithmic else "Linear I-V"
     root = Element("svg", xmlns="http://www.w3.org/2000/svg", width="600",
                    height="490", viewBox="0 0 600 490")
@@ -139,14 +153,20 @@ def render(device, sweeps, logarithmic):
     label(chart, title, 316, 32, 18)
     limits = (1e-9, 1e3) if logarithmic else (-20, 220)
     ticks = [10**power for power in range(-9, 4)] if logarithmic else range(0, 201, 50)
-    main = Axes("main", 80, 55, 472, 361, (-1, 2), limits, logarithmic)
-    main.draw(chart, (-1, -.5, 0, .5, 1, 1.5, 2), ticks,
+    voltage_ticks = (-1, -.5, 0, .5, 1, 1.5, 2)
+    if voltage_limits is not None:
+        voltage_ticks = linear_ticks(voltage_limits)
+    if current_limits is not None:
+        limits = current_limits
+        ticks = log_ticks(limits) if logarithmic else linear_ticks(limits)
+    main = Axes("main", 80, 55, 472, 361, voltage_limits or (-1, 2), limits, logarithmic)
+    main.draw(chart, voltage_ticks, ticks,
               "|Current| (A)" if logarithmic else "Current (A)")
     colors = [COLORS[index % len(COLORS)] for index in range(len(sweeps))]
     for (_, points), color in zip(sweeps, colors):
         main.trace(chart, points, color)
 
-    if not logarithmic:
+    if not logarithmic and show_inset:
         draw_reverse_inset(chart, sweeps, colors)
 
     for index, ((filename, _), color) in enumerate(zip(sweeps, colors)):
@@ -171,20 +191,35 @@ def draw_reverse_inset(chart, sweeps, colors):
         axes.trace(inset, points, color)
 
 
-def plot_folder(data_folder: Path, destination: Path, sample: str | None = None):
+def plot_folder(data_folder: Path, destination: Path, sample: str | None = None, *,
+                device_ids=(), voltage_limits=None, linear_limits=None, log_limits=None,
+                scale="both", show_inset=True):
+    selected = set(device_ids)
     devices = defaultdict(list)
     for path in sorted(data_folder.iterdir()):
         match = DEVICE.match(path.name)
-        if match and path.is_file():
+        if match and (not selected or match[1] in selected) and path.is_file():
             devices[match[1]].append((path.name, read_sweep(path)))
+    missing = selected.difference(devices)
+    if missing:
+        raise ValueError(f"no sweeps found for device(s) {', '.join(sorted(missing))} in {data_folder}")
     if not devices:
         raise ValueError(f"no D or LED device sweeps found in {data_folder}")
 
     prefix = sample or data_folder.resolve().parent.name or "Sample"
-    for folder, scale in (("linear", "Lin"), ("logarithmic", "Log")):
+    for choice, folder, suffix, limits in (
+        ("linear", "linear", "Lin", linear_limits),
+        ("log", "logarithmic", "Log", log_limits),
+    ):
+        if scale not in ("both", choice):
+            continue
         output = destination / folder
         output.mkdir(parents=True, exist_ok=True)
         for device, sweeps in sorted(devices.items()):
-            path = output / f"{prefix}-{scale}-{device}.svg"
-            path.write_text(render(device, sweeps, logarithmic=scale == "Log"), encoding="utf-8")
+            path = output / f"{prefix}-{suffix}-{device}.svg"
+            content = render(
+                device, sweeps, logarithmic=choice == "log", voltage_limits=voltage_limits,
+                current_limits=limits, show_inset=show_inset,
+            )
+            path.write_text(content, encoding="utf-8")
     return len(devices)
