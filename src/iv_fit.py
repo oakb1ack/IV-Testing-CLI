@@ -79,6 +79,11 @@ def fit_sweep(sweep, n_bounds, voltage_window, min_current):
     if len(set(currents)) < 3:
         raise ValueError("need at least three distinct currents in the fit region")
 
+    return solve_fit(currents, voltages, n_bounds, r2), semilog_range, currents
+
+
+def solve_fit(currents, voltages, n_bounds, r2):
+    """Fit a fixed set of samples so retries compare the same voltage residuals."""
     def evaluate(log_i0):
         i0 = 10**log_i0
         diode_voltage = [THERMAL_VOLTAGE * math.log1p(current / i0) for current in currents]
@@ -105,7 +110,7 @@ def fit_sweep(sweep, n_bounds, voltage_window, min_current):
     error, n, rs, i0 = min(grid[index], left_fit, right_fit)
     result = (n, i0, rs, math.sqrt(error / len(currents)), min(voltages), max(voltages),
               len(currents), r2)
-    return result, semilog_range, currents
+    return result
 
 
 def render_fit(filename, sweep, result, semilog_range, currents):
