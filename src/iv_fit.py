@@ -11,6 +11,10 @@ from iv_plot import Axes, COLORS, label, linear_ticks, read_devices, svg
 
 THERMAL_VOLTAGE = 0.0249
 MIN_LINEAR_POINTS = 10
+INITIAL_N_BOUNDS = (1.0, 2.0)
+DEFAULT_AUTO_LIMITS = (0.5, 5.0)
+MIN_RELATIVE_GAIN = 0.01
+RMSE_FLOOR_V = 1e-9
 
 
 def linear_region(points):
@@ -68,7 +72,19 @@ def bounded_coefficients(diode_voltage, currents, voltages, n_bounds):
     )
 
 
-def fit_sweep(sweep, n_bounds, voltage_window, min_current):
+def at_bound(value, limit):
+    return math.isclose(value, limit, rel_tol=1e-8)
+
+
+def bounds_hit(result, n_bounds):
+    limits = (n_bounds, (1e-16, 10), (0, 10))
+    return ";".join(
+        name for name, value, bounds in zip(("n", "i0_a", "rs_ohm"), result, limits)
+        if any(at_bound(value, limit) for limit in bounds)
+    )
+
+
+def fit_sweep(sweep, n_bounds, voltage_window, min_current, auto_limits):
     low, high = voltage_window
     points = sorted((current, voltage) for voltage, current in sweep
                     if current > min_current and low < voltage < high)
@@ -79,7 +95,22 @@ def fit_sweep(sweep, n_bounds, voltage_window, min_current):
     if len(set(currents)) < 3:
         raise ValueError("need at least three distinct currents in the fit region")
 
-    return solve_fit(currents, voltages, n_bounds, r2), semilog_range, currents
+    bounds = n_bounds or INITIAL_N_BOUNDS
+    initial = result = solve_fit(currents, voltages, bounds, r2)
+    while n_bounds is None:
+        low, high = bounds
+        if at_bound(result[0], low) and low > auto_limits[0]:
+            wider = (max(auto_limits[0], low / 2), high)
+        elif at_bound(result[0], high) and high < auto_limits[1]:
+            wider = (low, min(auto_limits[1], high + max(1, high * 0.2)))
+        else:
+            break
+        candidate = solve_fit(currents, voltages, wider, r2)
+        gain = result[3] - candidate[3]
+        if gain < max(RMSE_FLOOR_V, MIN_RELATIVE_GAIN * result[3]):
+            break
+        bounds, result = wider, candidate
+    return result, semilog_range, currents, initial, bounds
 
 
 def solve_fit(currents, voltages, n_bounds, r2):
@@ -165,23 +196,25 @@ def forward_voltage(sweep, target):
 
 
 def fit_folder(data_folder, destination, device_ids, *, n_bounds, voltage_window, min_current,
-               vf_at, make_plots):
+               vf_at, make_plots, auto_limits=DEFAULT_AUTO_LIMITS):
     rows = []
     plots = []
     for device, sweeps in read_devices(data_folder, device_ids).items():
         for filename, sweep in sweeps:
             try:
-                result, semilog_range, currents = fit_sweep(
-                    sweep, n_bounds, voltage_window, min_current
+                result, semilog_range, currents, initial, bounds = fit_sweep(
+                    sweep, n_bounds, voltage_window, min_current, auto_limits
                 )
-                hits = ";".join(
-                    name for name, value, bounds in zip(
-                        ("n", "i0_a", "rs_ohm"), result, (n_bounds, (1e-16, 10), (0, 10))
-                    ) if value in bounds
-                )
+                starting_bounds = n_bounds or INITIAL_N_BOUNDS
+                hits = bounds_hit(result, bounds)
+                status = "Auto-adjusted" if bounds != starting_bounds else "OK"
+                if hits:
+                    status = "Review required"
                 row = (device, filename, *result, hits)
                 if vf_at is not None:
                     row += (vf_at, forward_voltage(sweep, vf_at))
+                row += (*starting_bounds, *bounds, *initial[:4],
+                        bounds_hit(initial, starting_bounds), status)
                 rows.append(row)
                 if make_plots:
                     plots.append((filename, render_fit(filename, sweep, result, semilog_range, currents)))
@@ -194,6 +227,9 @@ def fit_folder(data_folder, destination, device_ids, *, n_bounds, voltage_window
                          "fit_max_v", "fit_points", "semilog_r2", "bounds_hit")
         if vf_at is not None:
             fields += ("vf_current_a", "vf_v")
+        fields += ("initial_n_min", "initial_n_max", "n_min", "n_max",
+                   "initial_n", "initial_i0_a", "initial_rs_ohm", "initial_rmse_v",
+                   "initial_bounds_hit", "fit_status")
         writer.writerow(fields)
         writer.writerows(rows)
     if plots:
