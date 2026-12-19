@@ -69,22 +69,45 @@ This prototype uses James's forward-bias assumptions. It selects points
 with 0.5 V < V < 1.5 V and I > 10⁻¹⁰ A, then finds a positive-slope
 semilog region of at least 10 points. It fits voltage residuals from
 the start of that region using a thermal voltage of 0.0249 V and bounds
-of 1 to 2 for ideality factor, 10⁻¹⁶ to 10 A for saturation current,
+starting at 1 to 2 for ideality factor, 10⁻¹⁶ to 10 A for saturation current,
 and 0 to 10 Ω for series resistance. If a sweep cannot be fit, the
 command reports its filename before writing the CSV.
 
 | Fit flag | Effect |
 | --- | --- |
-| `--n-bounds MIN MAX` | Set positive ideality-factor bounds. The default is `1 2`. |
+| `--n-bounds MIN MAX` | Fix the ideality-factor bounds and disable expansion. Use `--n-bounds 1 2` to reproduce the previous fixed range. |
+| `--auto-n-limits MIN MAX` | Limit automatic expansion (default `0.5 5`). The positive, finite range must contain 1–2. Cannot be combined with `--n-bounds`. |
 | `--fit-voltage MIN MAX` | Set the open forward-bias voltage window in volts. The default is `0.5 1.5`. |
 | `--min-current CURRENT_A` | Keep only fit points with current above this cutoff. The default is `1e-10` A. |
 | `--vf-at CURRENT_A` | Add `vf_current_a` and `vf_v` to the CSV. The command interpolates measured forward-bias points across the sweep and averages voltages at duplicate currents. `vf_v` is blank outside the measured current range. |
 | `--plot` | Write one SVG under `results/fit-plots/` per sweep, with measured and fitted traces and markers for the semilog and fit ranges. |
 
-The `bounds_hit` column lists any fitted parameters at a bound, separated
-by semicolons. A blank value means the fitted parameters are inside their bounds.
+### Automatic ideality bounds
+
+Each sweep starts at 1–2. When `n` hits a limit, the fitter retries on the
+same samples, expanding only that side. By default the lower bound drops
+to 0.5 or the upper bound increases to 3, then 4, then 5 as needed.
+With custom limits, each step halves the lower bound or raises the upper
+bound by the larger of 1 and 20%, stopping at the configured limit.
+
+Each retry must reduce voltage RMSE by at least 1% and at least 1 nV
+relative to the last accepted fit. Otherwise the previous fit is retained.
+These thresholds are heuristics. A better fit alone does not establish
+that the model or the fitted parameters are physically appropriate.
+
+The usual CSV columns and SVG plot show the accepted fit. The CSV also
+records the starting range (`initial_n_min`, `initial_n_max`), accepted range
+(`n_min`, `n_max`), and original results (`initial_n`, `initial_i0_a`,
+`initial_rs_ohm`, `initial_rmse_v`, `initial_bounds_hit`).
+
+- **OK** means the starting fit was retained with no parameters at a bound.
+- **Auto-adjusted** means the wider fit was accepted with no parameters at a bound.
+- **Review required** takes precedence whenever any final parameter is at a
+  bound, including in manual mode. Check `bounds_hit` for the semicolon-separated
+  parameter names and inspect the fit region before widening the range further.
 
 ```sh
+iv fit data/ results/ --auto-n-limits 0.8 4
 iv fit data/ results/ --device D101 --n-bounds 1 4 --fit-voltage 0.5 1.5 --min-current 1e-8 --vf-at 1e-3 --plot
 ```
 
