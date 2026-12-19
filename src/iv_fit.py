@@ -19,7 +19,7 @@ RS_ZERO_TOL_OHM = 1e-10
 
 
 def linear_region(points):
-    """Find James's highest-scoring positive-slope window in V versus ln(I)."""
+    """Find the highest-scoring positive-slope window in V versus ln(I)."""
     log_points = [(math.log(current), voltage) for current, voltage in points]
     best_score = -math.inf
     best = None
@@ -125,7 +125,7 @@ def solve_fit(currents, voltages, n_bounds, r2):
         error, n, rs = bounded_coefficients(diode_voltage, currents, voltages, n_bounds)
         return error, n, rs, i0
 
-    # Scan James's final log10(I0) bounds, then refine around the best grid point.
+    # Scan the full log10(I0) bounds, then refine around the best grid point.
     grid = [evaluate(step / 4) for step in range(-64, 5)]
     index = min(range(len(grid)), key=grid.__getitem__)
     low = (max(0, index - 1) - 64) / 4

@@ -1,31 +1,67 @@
 # I–V Testing CLI
 
-Plot and fit I–V sweeps for PCSEL dies and LEDs with Python 3.10 or later.
+Turn current–voltage sweeps into SVG plots and a CSV of diode parameters.
+Designed for LEDs and photonic crystal surface-emitting lasers (PCSELs),
+`iv` processes a folder of measurements in one run.
 
-Add the command to your PATH once. From this repository, on Linux or macOS:
+- **Plot** repeated sweeps together for each device on linear and logarithmic axes.
+- **Fit** each forward sweep to estimate ideality factor, saturation current
+  and series resistance. Inspect the fitted curve and flag parameters at their bounds.
+
+Requires **Python 3.10+** and uses only the standard library.
+
+## Quick start
+
+Try the included [synthetic LED sweep](examples/data/LED1.csv) on Linux or macOS.
+
+```sh
+git clone https://github.com/oakb1ack/IV-Testing-CLI.git
+cd IV-Testing-CLI
+export PATH="$PWD/src:$PATH"
+
+iv plot examples/data results/
+iv fit examples/data results/ --plot
+```
+
+Open `results/fit.csv` to check the estimates. The example should recover
+an ideality factor of **1.6**, a saturation current of **2 × 10⁻¹⁰ A** and
+a series resistance of **4 Ω**. The fit plot is in `results/fit-plots/`.
+
+![Synthetic LED sweep overlaid with the fitted diode curve and fit ranges](examples/fit.svg)
+
+### Keep the command on your PATH
+
+The quick start sets your PATH for the current shell. To use `iv` from
+other projects in future sessions, run these commands from the repository
+and make sure `~/.local/bin` is on your PATH in your shell profile.
 
 ```sh
 mkdir -p ~/.local/bin
 ln -s "$PWD/src/iv" ~/.local/bin/iv
-export PATH="$HOME/.local/bin:$PATH"
 ```
 
-If needed, add the PATH export to your shell profile for future terminals.
+## Prepare your data
 
-From any project directory:
+Save one sweep per file. Start each filename with a device ID, optionally
+prefixed by `IV-`. For example, `D101-up.csv` and `IV-D101-down.txt` share
+a plot and produce separate rows in the fit summary.
+
+Use two columns (volts then amps) separated by spaces, tabs or commas.
+For CSV files with headers, use these column names.
+
+```csv
+Voltage (V),Current (A)
+0.43110076,1e-05
+0.43569231,1.12201845e-05
+0.44028446,1.25892541e-05
+```
+
+## Plot sweeps
 
 ```sh
 iv plot data/ results/
 iv plot /path/to/data /path/to/results --sample Sample-F
 ```
-
-Use `iv --help` to list commands, `iv plot --help` for plotting options,
-and `iv fit --help` for fitting options. Use `iv --version` to check the
-installed version.
-
-The CLI reads two-column text files and CSV exports with `Voltage (V)` and
-`Current (A)` headers. Filenames begin with a device ID such as `D101` or
-`LED4`, optionally preceded by `IV-`. Sweeps for the same device share a plot.
 
 Results go to `results/linear/` and `results/logarithmic/`. The linear SVG
 shows signed current and a reverse-bias inset in µA. The logarithmic SVG shows
@@ -65,7 +101,8 @@ current `i0_a`, series resistance `rs_ohm`, voltage RMSE `rmse_v`, the
 voltage range and point count used in the fit, and the selected semilog
 region's R².
 
-This prototype uses James's forward-bias assumptions. It selects points
+The fitter models voltage as `V = n × 0.0249 × ln(1 + I/I₀) + I × Rs`,
+with current in amps and resistance in ohms. By default it selects points
 with 0.5 V < V < 1.5 V and I > 10⁻¹⁰ A, then finds a positive-slope
 semilog region of at least 10 points. It fits voltage residuals from
 the start of that region using a thermal voltage of 0.0249 V and bounds
@@ -111,8 +148,11 @@ iv fit data/ results/ --auto-n-limits 0.8 4
 iv fit data/ results/ --device D101 --n-bounds 1 4 --fit-voltage 0.5 1.5 --min-current 1e-8 --vf-at 1e-3 --plot
 ```
 
-Run the acceptance tests from this repository with `iv` on PATH:
+## Development
+
+Run the acceptance tests from the repository root.
 
 ```sh
+export PATH="$PWD/src:$PATH"
 python3 -m unittest discover -s tests -v
 ```
