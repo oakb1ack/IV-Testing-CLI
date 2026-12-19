@@ -18,7 +18,8 @@ class FitCliTests(unittest.TestCase):
             data = project / "data"
             data.mkdir()
             expected = {"D101-up.csv": (1.6, 2e-10, 4.0),
-                        "IV-D101-down.txt": (1.8, 8e-10, 6.0)}
+                        "IV-D101-down.txt": (1.8, 8e-10, 6.0),
+                        "D101-extra.txt": (2.5, 2e-10, 4.0)}
             for filename, (n, i0, rs) in expected.items():
                 is_csv = filename.endswith(".csv")
                 with (data / filename).open("w") as stream:
@@ -44,6 +45,7 @@ class FitCliTests(unittest.TestCase):
         for row in rows:
             with self.subTest(sweep=row["sweep"]):
                 self.assertEqual(row["device"], "D101")
+                self.assertEqual(float(row["n_max"]), 3 if row["sweep"] == "D101-extra.txt" else 2)
                 for field, value in zip(("n", "i0_a", "rs_ohm"), expected[row["sweep"]]):
                     self.assertTrue(math.isclose(float(row[field]), value, rel_tol=0.01), row)
                 self.assertLess(float(row["rmse_v"]), 1e-6)
@@ -68,18 +70,92 @@ class FitCliTests(unittest.TestCase):
         return row, plots
 
     @staticmethod
-    def diode_points(n=1.6, i0=2e-10):
+    def diode_points(n=1.6, i0=2e-10, rs=4):
         currents = [10 ** (-5 + index / 20) for index in range(81)]
-        return [(n * 0.0249 * math.log1p(i / i0) + 4 * i, i) for i in currents]
+        return [(n * 0.0249 * math.log1p(i / i0) + rs * i, i) for i in currents]
 
     def test_wider_ideality_bounds_recover_ideality_above_two(self):
         points = self.diode_points(n=2.5)
-        default, _ = self.fit_fixture(points)
+        fixed, _ = self.fit_fixture(points, "--n-bounds", "1", "2")
         widened, _ = self.fit_fixture(points, "--n-bounds", "1", "4")
-        self.assertEqual(float(default["n"]), 2)
-        self.assertIn("n", default["bounds_hit"].split(";"))
+        self.assertEqual(float(fixed["n"]), 2)
+        self.assertIn("n", fixed["bounds_hit"].split(";"))
         self.assertAlmostEqual(float(widened["n"]), 2.5, places=3)
         self.assertEqual(widened["bounds_hit"], "")
+
+    def test_auto_bounds_keep_original_fit_for_comparison(self):
+        points = self.diode_points(n=2.5)
+        fixed, _ = self.fit_fixture(points, "--n-bounds", "1", "2")
+        auto, plots = self.fit_fixture(points, "--plot", "--vf-at", "0.001")
+        self.assertAlmostEqual(float(auto["n"]), 2.5, places=3)
+        for field in ("n", "i0_a", "rs_ohm", "rmse_v", "bounds_hit"):
+            self.assertEqual(auto["initial_" + field], fixed[field])
+        self.assertEqual(auto["bounds_hit"], "")
+        self.assertEqual(auto["fit_status"], "Auto-adjusted")
+        self.assertEqual(fixed["fit_status"], "Review required")
+        self.assertLess(float(auto["rmse_v"]), float(fixed["rmse_v"]))
+        self.assertTrue(auto["vf_v"])
+        _, expected = self.fit_fixture(points, "--n-bounds", "1", "3", "--plot")
+        self.assertEqual(plots, expected)
+
+    def test_auto_bounds_expand_only_the_side_hit(self):
+        for n, low, high in [(1.6, 1, 2), (0.87, 0.5, 2), (3.72, 1, 4)]:
+            with self.subTest(n=n):
+                row, _ = self.fit_fixture(self.diode_points(n), "--fit-voltage", "0", "3")
+                self.assertAlmostEqual(float(row["n"]), n, places=3)
+                self.assertEqual(float(row["initial_n_min"]), 1)
+                self.assertEqual(float(row["initial_n_max"]), 2)
+                self.assertEqual(float(row["n_min"]), low)
+                self.assertEqual(float(row["n_max"]), high)
+                self.assertEqual(row["fit_status"], "OK" if n == 1.6 else "Auto-adjusted")
+
+    def test_auto_limits_stop_expansion_and_flag_review(self):
+        for n, limit, flags in [(5.5, 5, ()), (2.5, 2.25, ("--auto-n-limits", "0.5", "2.25")),
+                                (0.7, 0.8, ("--auto-n-limits", "0.8", "5"))]:
+            with self.subTest(n=n):
+                row, _ = self.fit_fixture(self.diode_points(n), "--fit-voltage", "0", "4", *flags)
+                self.assertEqual(float(row["n"]), limit)
+                self.assertIn("n", row["bounds_hit"].split(";"))
+                self.assertEqual(row["fit_status"], "Review required")
+
+    def test_exact_boundary_does_not_trigger_a_negligible_refit(self):
+        row, _ = self.fit_fixture(self.diode_points(2))
+        self.assertEqual(float(row["n_max"]), 2)
+        self.assertEqual(row["fit_status"], "Review required")
+
+    def test_small_rmse_gain_on_noisy_sweep_keeps_initial_bounds(self):
+        points = [(v + (-1)**k * 0.001, i)
+                  for k, (v, i) in enumerate(self.diode_points(2.001))]
+        auto, _ = self.fit_fixture(points)
+        wider, _ = self.fit_fixture(points, "--n-bounds", "1", "3")
+        gain = 1 - float(wider["rmse_v"]) / float(auto["rmse_v"])
+        self.assertTrue(0 < gain < 0.01)
+        self.assertEqual(float(auto["n_max"]), 2)
+        self.assertEqual(auto["fit_status"], "Review required")
+
+    def test_zero_series_resistance_requires_review_despite_roundoff(self):
+        row, _ = self.fit_fixture(self.diode_points(rs=0))
+        self.assertEqual(row["initial_bounds_hit"], "rs_ohm")
+        self.assertEqual(row["bounds_hit"], "rs_ohm")
+        self.assertEqual(row["fit_status"], "Review required")
+
+    def test_other_parameter_at_bound_still_requires_review(self):
+        points = [(v + 6 * i, i) for v, i in self.diode_points(2.5)]
+        row, _ = self.fit_fixture(points)
+        self.assertAlmostEqual(float(row["n"]), 2.5, places=3)
+        self.assertEqual(row["bounds_hit"], "rs_ohm")
+        self.assertEqual(row["fit_status"], "Review required")
+
+    def test_invalid_or_conflicting_auto_limits_are_rejected(self):
+        for flags in [("0", "5"), ("1.1", "5"), ("1", "1.9"), ("1", "inf"),
+                      ("0.5", "5", "--n-bounds", "1", "4")]:
+            with self.subTest(flags=flags):
+                result = subprocess.run(
+                    [shutil.which("iv"), "fit", "data", "results", "--auto-n-limits", *flags],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--auto-n-limits", result.stderr)
 
     def test_custom_voltage_window_limits_fitted_points(self):
         row, _ = self.fit_fixture(self.diode_points(), "--fit-voltage", "0.75", "0.95")

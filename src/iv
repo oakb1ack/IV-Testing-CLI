@@ -3,7 +3,7 @@ import argparse
 import math
 from pathlib import Path
 
-from iv_fit import fit_folder
+from iv_fit import DEFAULT_AUTO_LIMITS, INITIAL_N_BOUNDS, fit_folder
 from iv_plot import plot_folder
 
 
@@ -64,8 +64,12 @@ def main():
     fit.add_argument("--device", action="append", default=[], metavar="ID",
                      help="Fit a device ID such as D101 or LED4. Repeat to select multiple devices.")
 
-    fit.add_argument("--n-bounds", type=float, nargs=2, default=(1.0, 2.0),
-                     metavar=("MIN", "MAX"), help="Ideality factor bounds (default: 1 2).")
+    bounds = fit.add_mutually_exclusive_group()
+    bounds.add_argument("--n-bounds", type=float, nargs=2, metavar=("MIN", "MAX"),
+                        help="Fix ideality factor bounds and disable automatic expansion.")
+    bounds.add_argument("--auto-n-limits", type=float, nargs=2, default=DEFAULT_AUTO_LIMITS,
+                        metavar=("MIN", "MAX"),
+                        help="Limit automatic expansion from 1 2 (default limits: 0.5 5).")
 
     fit.add_argument("--fit-voltage", type=float, nargs=2, default=(0.5, 1.5),
                      metavar=("MIN", "MAX"), help="Forward fit window in volts (default: 0.5 1.5).")
@@ -81,8 +85,15 @@ def main():
 
     args = parser.parse_args()
     if args.command == "fit":
-        if not all(map(math.isfinite, args.n_bounds)) or not 0 < args.n_bounds[0] < args.n_bounds[1]:
-            fit.error("--n-bounds requires finite, positive, increasing bounds")
+        if args.n_bounds is not None:
+            low, high = args.n_bounds
+            if not all(map(math.isfinite, args.n_bounds)) or not 0 < low < high:
+                fit.error("--n-bounds requires finite, positive, increasing bounds")
+        low, high = args.auto_n_limits
+        if not all(map(math.isfinite, args.auto_n_limits)) or not (
+            0 < low <= INITIAL_N_BOUNDS[0] and high >= INITIAL_N_BOUNDS[1]
+        ):
+            fit.error("--auto-n-limits must be finite, positive and contain 1 to 2")
         low, high = args.fit_voltage
         if not all(map(math.isfinite, args.fit_voltage)) or not 0 <= low < high:
             fit.error("--fit-voltage requires finite, increasing bounds starting at or above zero")
@@ -94,7 +105,7 @@ def main():
             count = fit_folder(args.datafolder, args.destinationfolder, args.device,
                                n_bounds=args.n_bounds, voltage_window=args.fit_voltage,
                                min_current=args.min_current, vf_at=args.vf_at,
-                               make_plots=args.plot)
+                               make_plots=args.plot, auto_limits=args.auto_n_limits)
         except (OSError, ValueError) as error:
             fit.exit(1, f"iv fit: {error}\n")
         print(f"Wrote {count} sweep fits to {args.destinationfolder / 'fit.csv'}")
