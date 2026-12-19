@@ -15,6 +15,7 @@ INITIAL_N_BOUNDS = (1.0, 2.0)
 DEFAULT_AUTO_LIMITS = (0.5, 5.0)
 MIN_RELATIVE_GAIN = 0.01
 RMSE_FLOOR_V = 1e-9
+RS_ZERO_TOL_OHM = 1e-10
 
 
 def linear_region(points):
@@ -73,6 +74,9 @@ def bounded_coefficients(diode_voltage, currents, voltages, n_bounds):
 
 
 def at_bound(value, limit):
+    # Only series resistance has a zero bound. Relative tolerance vanishes there.
+    if limit == 0:
+        return abs(value) <= RS_ZERO_TOL_OHM
     return math.isclose(value, limit, rel_tol=1e-8)
 
 

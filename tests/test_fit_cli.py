@@ -70,9 +70,9 @@ class FitCliTests(unittest.TestCase):
         return row, plots
 
     @staticmethod
-    def diode_points(n=1.6, i0=2e-10):
+    def diode_points(n=1.6, i0=2e-10, rs=4):
         currents = [10 ** (-5 + index / 20) for index in range(81)]
-        return [(n * 0.0249 * math.log1p(i / i0) + 4 * i, i) for i in currents]
+        return [(n * 0.0249 * math.log1p(i / i0) + rs * i, i) for i in currents]
 
     def test_wider_ideality_bounds_recover_ideality_above_two(self):
         points = self.diode_points(n=2.5)
@@ -132,6 +132,12 @@ class FitCliTests(unittest.TestCase):
         self.assertTrue(0 < gain < 0.01)
         self.assertEqual(float(auto["n_max"]), 2)
         self.assertEqual(auto["fit_status"], "Review required")
+
+    def test_zero_series_resistance_requires_review_despite_roundoff(self):
+        row, _ = self.fit_fixture(self.diode_points(rs=0))
+        self.assertEqual(row["initial_bounds_hit"], "rs_ohm")
+        self.assertEqual(row["bounds_hit"], "rs_ohm")
+        self.assertEqual(row["fit_status"], "Review required")
 
     def test_other_parameter_at_bound_still_requires_review(self):
         points = [(v + 6 * i, i) for v, i in self.diode_points(2.5)]
