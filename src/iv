@@ -108,7 +108,7 @@ def main():
                                make_plots=args.plot, auto_limits=args.auto_n_limits)
         except (OSError, ValueError) as error:
             fit.exit(1, f"iv fit: {error}\n")
-        print(f"Wrote {count} sweep fits to {args.destinationfolder / 'fit.csv'}")
+        print(f"Wrote {count} sweep fit{'' if count == 1 else 's'} to {args.destinationfolder / 'fit.csv'}")
         return
 
     for flag, limits in (("--xlim", args.xlim), ("--linear-ylim", args.linear_ylim),
@@ -131,7 +131,7 @@ def main():
     except (OSError, ValueError) as error:
         plot.exit(1, f"iv plot: {error}\n")
     plot_count = count * (2 if args.scale == "both" else 1)
-    print(f"Wrote {plot_count} SVGs for {count} devices to {args.destinationfolder}")
+    print(f"Wrote {plot_count} SVG{'' if plot_count == 1 else 's'} for {count} device{'' if count == 1 else 's'} to {args.destinationfolder}")
 
 
 if __name__ == "__main__":

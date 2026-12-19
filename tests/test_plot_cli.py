@@ -145,7 +145,8 @@ class PlotCliTests(unittest.TestCase):
                 destination = self.results / scale
                 result = self.run_plot(self.data, destination, "--scale", scale)
                 self.assertEqual({path.name for path in destination.iterdir()}, directories)
-                self.assertIn(f"Wrote {len(directories)} SVGs", result.stdout)
+                expected = "2 SVGs" if scale == "both" else "1 SVG"
+                self.assertIn(f"Wrote {expected} for 1 device ", result.stdout)
 
     def test_no_inset_hides_reverse_bias_detail(self):
         self.run_plot(self.data, self.results, "--no-inset")
