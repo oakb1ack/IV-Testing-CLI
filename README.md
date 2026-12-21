@@ -204,8 +204,9 @@ python3 -m unittest discover -s tests -v
 
 ### Publish a release
 
-Update `src/VERSION` (X.Y.Z) and `CHANGELOG.md`, then commit and push the
-tested changes. Tag that commit and push the tag.
+Update `src/VERSION` (X.Y.Z) and add a matching `## X.Y.Z (YYYY-MM-DD)`
+section to `CHANGELOG.md`. Its body becomes the GitHub release notes, so
+use absolute links. Commit and push the tested changes. Tag that commit and push the tag.
 
 ```sh
 tag="v$(cat src/VERSION)"
@@ -214,7 +215,7 @@ git push origin "$tag"
 ```
 
 The release workflow installs the packaged ZIP and runs the suite on Linux
-and macOS before publishing those same assets with generated release notes.
+and macOS before publishing those same assets with the changelog entry.
 Keep the ZIP member list compatible with installed updaters. They accept
 exactly `iv`, `iv_plot.py`, `iv_fit.py`, `iv_update.py` and `VERSION`.
 Plan a migration before changing that layout.
