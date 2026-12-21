@@ -19,6 +19,11 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
           fi
           mkdir ../dist
+          awk -v version="$(cat VERSION)" '
+            /^## / { if (found) exit; found = ($2 == version); next }
+            found { print }
+          ' ../CHANGELOG.md > ../dist/notes.md
+          grep -q '[^[:space:]]' ../dist/notes.md
           zip ../dist/iv.zip iv iv_plot.py iv_fit.py iv_update.py VERSION
           cp iv_update.py ../dist/
           cd ../dist
@@ -64,6 +69,6 @@ jobs:
           name: release
           path: dist
       - run: |
-          gh release create "$GITHUB_REF_NAME" dist/iv.zip dist/iv.zip.sha256 dist/iv_update.py --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/iv.zip dist/iv.zip.sha256 dist/iv_update.py --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file dist/notes.md
         env:
           GH_TOKEN: ${{ github.token }}
