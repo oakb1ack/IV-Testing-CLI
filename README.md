@@ -10,7 +10,46 @@ Designed for LEDs and photonic crystal surface-emitting lasers (PCSELs),
 
 Requires **Python 3.10+** and uses only the standard library.
 
-## Quick start
+## Install and update
+
+On Linux or macOS with Python 3.10+, install the latest stable GitHub
+Release once the first packaged release is published.
+
+```sh
+curl -fsSL https://github.com/oakb1ack/IV-Testing-CLI/releases/latest/download/iv_update.py -o iv-installer.py && python3 iv-installer.py
+```
+
+Run this in a directory where you can save the installer. Put
+`export PATH="$HOME/.local/bin:$PATH"` in your shell profile and reopen
+the terminal. Check the selected command with `command -v iv`.
+
+```sh
+iv --version
+iv update --check
+iv update
+iv update --rollback
+```
+
+Updating shows release notes and asks for confirmation. The installer
+verifies the ZIP against the release SHA-256 checksum and tests the new
+command before switching `~/.local/share/iv/current`. Both files come from
+GitHub, so the checksum detects corruption and relies on trust in the
+release publisher. Previous installs remain under `~/.local/share/iv/versions`.
+Rollback works offline and steps back one installation at a time.
+
+Interactive plot and fit commands check GitHub in the background at most
+once per day. A later invocation displays a cached update notice. Set
+`export IV_NO_UPDATE_CHECK=1` to disable these checks. Explicit checks still work.
+
+### Migrate from a clone
+
+From a clean checkout on main, run `git pull --ff-only && ./install.sh`
+after the first packaged release. This replaces the old
+`~/.local/bin/iv` symlink pointing to the checkout and leaves your checkout
+and results in place. Remove any old PATH entry pointing to the checkout's
+`src` directory. Rollback starts with the first managed installation.
+
+## Try the examples from source
 
 Try the included [synthetic LED sweep](examples/data/LED1.csv) on Linux or macOS.
 
@@ -28,17 +67,6 @@ an ideality factor of **1.6**, a saturation current of **2 × 10⁻¹⁰ A** and
 a series resistance of **4 Ω**. The fit plot is in `results/fit-plots/`.
 
 ![Synthetic LED sweep overlaid with the fitted diode curve and fit ranges](examples/fit.svg)
-
-### Keep the command on your PATH
-
-The quick start sets your PATH for the current shell. To use `iv` from
-other projects in future sessions, run these commands from the repository
-and make sure `~/.local/bin` is on your PATH in your shell profile.
-
-```sh
-mkdir -p ~/.local/bin
-ln -s "$PWD/src/iv" ~/.local/bin/iv
-```
 
 ## Prepare your data
 
@@ -156,3 +184,17 @@ Run the acceptance tests from the repository root.
 export PATH="$PWD/src:$PATH"
 python3 -m unittest discover -s tests -v
 ```
+
+### Publish a release
+
+Update `src/VERSION` (X.Y.Z) and `CHANGELOG.md`, then commit and push the
+tested changes. Tag that commit and push the tag.
+
+```sh
+tag="v$(cat src/VERSION)"
+git tag "$tag"
+git push origin "$tag"
+```
+
+The release workflow checks the version and runs the tests before publishing
+the installer, ZIP and checksum with generated GitHub release notes.
