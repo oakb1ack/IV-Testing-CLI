@@ -16,11 +16,18 @@ On Linux or macOS with Python 3.10+, install the latest stable GitHub
 Release once the first packaged release is published.
 
 ```sh
-curl -fsSL https://github.com/oakb1ack/IV-Testing-CLI/releases/latest/download/iv_update.py -o iv-installer.py && python3 iv-installer.py
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL https://github.com/oakb1ack/IV-Testing-CLI/releases/latest/download/iv_update.py -o "$tmp/iv_update.py"
+  python3 "$tmp/iv_update.py"
+)
 ```
 
-Run this in a directory where you can save the installer. Put
-`export PATH="$HOME/.local/bin:$PATH"` in your shell profile and reopen
+Run as your normal user, without `sudo`. Put
+`export PATH="$HOME/.local/bin:$PATH"` in your shell profile (usually
+`~/.zshrc` or `~/.bashrc`) and reopen
 the terminal. Check the selected command with `command -v iv`.
 
 ```sh
@@ -36,6 +43,16 @@ command before switching `~/.local/share/iv/current`. Both files come from
 GitHub, so the checksum detects corruption and relies on trust in the
 release publisher. Previous installs remain under `~/.local/share/iv/versions`.
 Rollback works offline and steps back one installation at a time.
+If the active command fails to start, use the previous installation's updater
+directly to recover offline, provided a previous version exists.
+
+```sh
+python3 "$HOME/.local/share/iv/current/previous/iv_update.py" --rollback
+```
+
+Only one installation, update or rollback can run at a time. If interrupted,
+rerun the installer to restore a missing launcher. Rerunning the installer
+keeps an equal or newer version and asks before upgrading.
 
 Interactive plot and fit commands check GitHub in the background at most
 once per day. A later invocation displays a cached update notice. Set
@@ -196,5 +213,8 @@ git tag "$tag"
 git push origin "$tag"
 ```
 
-The release workflow checks the version and runs the tests before publishing
-the installer, ZIP and checksum with generated GitHub release notes.
+The release workflow installs the packaged ZIP and runs the suite on Linux
+and macOS before publishing those same assets with generated release notes.
+Keep the ZIP member list compatible with installed updaters. They accept
+exactly `iv`, `iv_plot.py`, `iv_fit.py`, `iv_update.py` and `VERSION`.
+Plan a migration before changing that layout.

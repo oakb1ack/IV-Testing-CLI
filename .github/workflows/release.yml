@@ -1,33 +1,69 @@
 name: Release
 on:
+  pull_request:
   push:
     tags: ['v*']
 permissions:
   contents: read
 jobs:
-  test:
+  package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cd src
+          python3 -c 'import iv_update; iv_update.version(open("VERSION").read().strip())'
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+          fi
+          mkdir ../dist
+          zip ../dist/iv.zip iv iv_plot.py iv_fit.py iv_update.py VERSION
+          cp iv_update.py ../dist/
+          cd ../dist
+          sha256sum iv.zip | cut -d ' ' -f1 > iv.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+  test:
+    needs: package
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ['3.10', '3.14']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
       - run: |
-          test "$GITHUB_REF_NAME" = "v$(cat src/VERSION)"
-          grep -Ex '[0-9]+\.[0-9]+\.[0-9]+' src/VERSION
-          export PATH="$PWD/src:$PATH"
+          export HOME="$(mktemp -d)"
+          export PATH="$HOME/.local/bin:$PATH"
+          python3 tests/install_package.py dist
+          test "$(iv --version)" = "iv $(cat src/VERSION)"
           python3 -m unittest discover -s tests -v
   publish:
+    if: github.event_name == 'push'
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
       - run: |
-          cd src
-          zip iv.zip iv iv_plot.py iv_fit.py iv_update.py VERSION
-          sha256sum iv.zip | cut -d ' ' -f1 > iv.zip.sha256
-          gh release create "$GITHUB_REF_NAME" iv.zip iv.zip.sha256 iv_update.py --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/iv.zip dist/iv.zip.sha256 dist/iv_update.py --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
