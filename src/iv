@@ -7,7 +7,7 @@ from iv_fit import DEFAULT_AUTO_LIMITS, INITIAL_N_BOUNDS, fit_folder
 from iv_plot import plot_folder
 
 
-VERSION = "0.2.0"
+VERSION = Path(__file__).resolve().with_name("VERSION").read_text().strip()
 
 
 class PlotArgumentParser(argparse.ArgumentParser):
@@ -27,7 +27,7 @@ def main():
     parser = PlotArgumentParser(
         prog="iv",
         description="Plot and fit I–V sweeps for PCSEL dies and LEDs.",
-        epilog="Run iv plot --help or iv fit --help for command options.",
+        epilog="Run iv <command> --help for command options.",
     )
     parser.add_argument("--version", action="version", version=f"iv {VERSION}",
                         help="Show the iv version and exit.")
@@ -83,7 +83,16 @@ def main():
     fit.add_argument("--plot", action="store_true",
                      help="Write one measured-versus-fitted SVG per sweep under fit-plots/.")
 
+    update = commands.add_parser("update", help="Install the latest stable GitHub release.")
+    modes = update.add_mutually_exclusive_group()
+    modes.add_argument("--check", action="store_true", help="Only check for updates.")
+    modes.add_argument("--rollback", action="store_true", help="Restore the previous installation.")
     args = parser.parse_args()
+    import iv_update
+    if args.command == "update":
+        iv_update.run(VERSION, args.check, args.rollback)
+        return
+    iv_update.notify(VERSION)
     if args.command == "fit":
         if args.n_bounds is not None:
             low, high = args.n_bounds
